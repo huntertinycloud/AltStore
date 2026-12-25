@@ -440,10 +440,13 @@ private extension ALTDeviceManager
         dataTask.resume()
     }
     
-    func authenticate(appleID: String, password: String, anisetteData: ALTAnisetteData, completionHandler: @escaping (Result<(ALTAccount, ALTAppleAPISession), Error>) -> Void)
+    func authenticate(appleID: String, password: String, anisetteData: ALTAnisetteData, remainingIdentityReplacements: Int = 15, completionHandler: @escaping (Result<(ALTAccount, ALTAppleAPISession), Error>) -> Void)
     {
+        var didRequestVerificationCode = false
+        
         func handleVerificationCode(_ completionHandler: @escaping (String?) -> Void)
         {
+            didRequestVerificationCode = true
             DispatchQueue.main.async {
                 let alert = NSAlert()
                 alert.messageText = NSLocalizedString("Two-Factor Authentication Enabled", comment: "")
@@ -482,6 +485,26 @@ private extension ALTDeviceManager
             if let account = account, let session = session
             {
                 completionHandler(.success((account, session)))
+            }
+            else if let error = error as NSError?,
+                    #available(macOS 27, *),
+                    !didRequestVerificationCode,
+                    error.domain == ALTUnderlyingAppleAPIErrorDomain,
+                    error.code == -29004
+            {
+                Keychain.shared.resetAnisetteIdentity()
+                UserDefaults.standard.preferredAnisetteServerURL = nil
+                guard remainingIdentityReplacements > 0 else {
+                    return completionHandler(.failure(error))
+                }
+                AnisetteDataManager.shared.requestAnisetteData { result in
+                    switch result
+                    {
+                    case .failure(let fetchError): completionHandler(.failure(fetchError))
+                    case .success(let freshAnisetteData):
+                        self.authenticate(appleID: appleID, password: password, anisetteData: freshAnisetteData, remainingIdentityReplacements: remainingIdentityReplacements - 1, completionHandler: completionHandler)
+                    }
+                }
             }
             else
             {

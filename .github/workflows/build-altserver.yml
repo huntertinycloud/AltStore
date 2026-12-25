@@ -1,0 +1,53 @@
+name: Build Patched AltServer (macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-altserver-gsa-20970]
+
+jobs:
+  build-altserver:
+    runs-on: xcode-27
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Verify AltSign patch is checked out
+        run: |
+          grep -n '"capp": "Xcode"' Dependencies/AltSign/AltSign/Sources/ALTAppleAPI+Authentication.swift
+          grep -n '"X-Apple-Client-App-Name": "Xcode"' Dependencies/AltSign/AltSign/Sources/ALTAppleAPI+Authentication.swift
+
+      - name: Build AltServer (Release, ad-hoc signed)
+        run: |
+          xcodebuild \
+            -workspace AltStore.xcworkspace \
+            -scheme AltServer \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ENABLE_HARDENED_RUNTIME=NO \
+            build
+
+      - name: Package AltServer.app
+        run: |
+          APP="build/DerivedData/Build/Products/Release/AltServer.app"
+          test -d "$APP"
+          # Ad-hoc sign nested bundles and outer app cleanly so macOS launches it without Mach-O signature mismatch
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" AltServer-patched-20970.zip
+          ls -lh AltServer-patched-20970.zip
+          shasum -a 256 AltServer-patched-20970.zip
+
+      - name: Upload AltServer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AltServer-patched-20970
+          path: AltServer-patched-20970.zip
+          retention-days: 14

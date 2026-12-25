@@ -294,6 +294,9 @@ private extension RemoteAnisetteDataFetcher
         guard !response.clientInfo.isEmpty, !response.clientInfo.contains("\r"), !response.clientInfo.contains("\n"),
               !response.userAgent.isEmpty, !response.userAgent.contains("\r"), !response.userAgent.contains("\n")
         else { throw AnisetteError.remoteServerInvalidResponse(serverURL: serverURL, debugDescription: "The server must supply a client_info and a user_agent.") }
+        guard !response.clientInfo.contains("<macOS;") else {
+            throw AnisetteError.remoteServerInvalidResponse(serverURL: serverURL, debugDescription: "The server reported an unsupported macOS client_info format.")
+        }
         return (response.clientInfo, response.userAgent)
     }
 
@@ -572,6 +575,7 @@ private extension RemoteAnisetteDataFetcher
         request.setValue("text/x-xml-plist", forHTTPHeaderField: "Accept")
         request.setValue("27.0 (27A5218g)", forHTTPHeaderField: "X-Xcode-Version")
         request.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
+        request.setValue("Xcode", forHTTPHeaderField: "X-Apple-Client-App-Name")
         request.setValue("close", forHTTPHeaderField: "Connection")
         request.setValue(clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
         request.setValue(identity.localUserID, forHTTPHeaderField: "X-Apple-I-MD-LU")
